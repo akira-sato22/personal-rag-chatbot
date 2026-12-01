@@ -64,6 +64,8 @@ export async function startIngestion(): Promise<IngestionJob> {
   return (await getJson<{ job: IngestionJob }>("/api/ingestions", { method: "POST" })).body.job;
 }
 
-export async function latestIngestion(): Promise<IngestionJob | null> {
-  return (await getJson<{ job: IngestionJob | null }>("/api/ingestions/latest")).body.job;
+/** 利用者は共有なので、直近のジョブではなく、自分が始めたジョブを ID で読む。 */
+export async function getIngestion(id: string): Promise<IngestionJob> {
+  const path = `/api/ingestions/${encodeURIComponent(id)}`;
+  return (await getJson<{ job: IngestionJob }>(path)).body.job;
 }

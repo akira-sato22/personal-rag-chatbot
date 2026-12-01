@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { ApiError, FALLBACK } from "./chatApi";
 import {
   checkFile,
-  latestIngestion,
+  getIngestion,
   listDocuments,
   startIngestion,
   uploadFile,
@@ -30,7 +30,6 @@ export function UploadPage() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [canRetry, setCanRetry] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const refresh = useCallback(async () => {
@@ -53,23 +52,23 @@ export function UploadPage() {
     };
   }, []);
 
-  const watch = (startedAt: number) => {
+  const watch = (jobId: string, startedAt: number) => {
     timer.current = setTimeout(async () => {
-      let job: IngestionJob | null;
+      let job: IngestionJob;
       try {
-        job = await latestIngestion();
+        job = await getIngestion(jobId);
       } catch (e) {
         setError(messageOf(e));
         setBusy(false);
         return;
       }
-      if (job?.status === "COMPLETE") {
+      if (job.status === "COMPLETE") {
         setProgress(
           `取り込みが完了しました（読み取り ${count(job.stats?.scanned)} 件、索引 ${count(job.stats?.indexed)} 件、失敗 ${count(job.stats?.failed)} 件）。`,
         );
         setBusy(false);
         void refresh();
-      } else if (job?.status === "FAILED" || job?.status === "STOPPED") {
+      } else if (job.status === "FAILED" || job.status === "STOPPED") {
         setProgress(null);
         setError("取り込みに失敗しました。ファイルを確かめて、もう一度お試しください。");
         setBusy(false);
@@ -79,25 +78,24 @@ export function UploadPage() {
         setError("取り込みに時間がかかっています。しばらくしてから一覧を確かめてください。");
         setBusy(false);
       } else {
-        watch(startedAt);
+        watch(jobId, startedAt);
       }
     }, POLL_INTERVAL_MS);
   };
 
   const ingest = async () => {
     setError(null);
-    setCanRetry(false);
     setBusy(true);
+    let job: IngestionJob;
     try {
-      await startIngestion();
+      job = await startIngestion();
     } catch (e) {
       setError(messageOf(e));
-      setCanRetry(true);
       setBusy(false);
       return;
     }
     setProgress("取り込み中です…");
-    watch(Date.now());
+    watch(job.id, Date.now());
   };
 
   const upload = async (event: FormEvent) => {
@@ -152,11 +150,10 @@ export function UploadPage() {
         <button type="submit" disabled={busy || files.length === 0}>
           アップロード
         </button>
-        {canRetry && (
-          <button type="button" onClick={() => void ingest()} disabled={busy}>
-            取り込み
-          </button>
-        )}
+        {/* 一部のファイルだけ置けたときや、別の取り込みとぶつかったときに、やり直せるよう常に出す。 */}
+        <button type="button" onClick={() => void ingest()} disabled={busy}>
+          取り込み
+        </button>
       </form>
       {progress && <p className="status">{progress}</p>}
       {error && (

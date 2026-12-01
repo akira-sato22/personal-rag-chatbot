@@ -4,12 +4,16 @@ export class SseDecoder {
   private buffer = "";
 
   push(chunk: Uint8Array): string[] {
-    this.buffer += this.decoder.decode(chunk, { stream: true }).replace(/\r\n/g, "\n");
+    // CRLF の \r と \n が別のチャンクに分かれることがあるので、つないでから行末をそろえる。
+    this.buffer = (this.buffer + this.decoder.decode(chunk, { stream: true })).replace(
+      /\r\n/g,
+      "\n",
+    );
     return this.drain();
   }
 
   end(): string[] {
-    this.buffer += this.decoder.decode().replace(/\r\n/g, "\n");
+    this.buffer = (this.buffer + this.decoder.decode()).replace(/\r\n/g, "\n");
     const frames = this.drain();
     const rest = this.buffer;
     this.buffer = "";

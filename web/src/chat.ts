@@ -77,6 +77,10 @@ export function chatHandler({ invoker, log, sleep }: ChatDeps) {
     const session = conversationId.slice(0, 8);
     const inputChars = input.message.length;
     const upstream = new AbortController();
+    // 最初のイベントを待っている間（まだ応答のストリームが無い間）の切断も、上流に伝える。
+    const client = c.req.raw.signal;
+    if (client.aborted) upstream.abort();
+    else client.addEventListener("abort", () => upstream.abort(), { once: true });
     const payload = { version: 1 as const, prompt: input.message };
 
     let events: AsyncIterator<RuntimeEvent>;

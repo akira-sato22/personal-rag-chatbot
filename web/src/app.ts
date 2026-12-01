@@ -21,6 +21,8 @@ export interface AppDeps {
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const ASSET_PATH = /^\/assets\/[A-Za-z0-9._-]+$/;
+// GetIngestionJob の ingestionJobId の形式（API リファレンス）。
+const JOB_ID = /^[0-9A-Za-z]{10}$/;
 
 /** JSON 以外は 415、上限を超える本文は読む前に 413 にする。 */
 function jsonBody(maxSize: number): MiddlewareHandler {
@@ -106,7 +108,8 @@ export function createApp({
       return c.json({ job }, 202);
     } catch (error) {
       const name = errorName(error);
-      if (name === "ConflictException") {
+      // 実行中のジョブとぶつかると Conflict、同時に動かせる数を超えると ServiceQuotaExceeded になる。
+      if (name === "ConflictException" || name === "ServiceQuotaExceededException") {
         record("ingestions", started, 409, { errorType: name });
         return fail(c, 409, "ingestion_running");
       }
@@ -119,14 +122,25 @@ export function createApp({
     }
   });
 
-  app.get("/api/ingestions/latest", async (c) => {
+  // 利用者は共有なので、直近のジョブではなく、画面が始めたジョブを ID で追う。
+  app.get("/api/ingestions/:id", async (c) => {
     const started = Date.now();
+    const id = c.req.param("id");
+    if (!JOB_ID.test(id)) {
+      record("ingestions-get", started, 400, { errorType: "invalid_job_id" });
+      return fail(c, 400, "invalid_request");
+    }
     try {
-      const job = await knowledge.latestIngestion();
+      const job = await knowledge.getIngestion(id);
       c.header("cache-control", "no-store");
       return c.json({ job });
     } catch (error) {
-      record("ingestions-latest", started, 502, { errorType: errorName(error) });
+      const name = errorName(error);
+      if (name === "ResourceNotFoundException") {
+        record("ingestions-get", started, 404, { errorType: name });
+        return fail(c, 404, "not_found");
+      }
+      record("ingestions-get", started, 502, { errorType: name });
       return fail(c, 502, "upstream_error");
     }
   });

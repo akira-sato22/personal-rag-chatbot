@@ -11,7 +11,8 @@ export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenera
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+      // CRLF の \r と \n が別のチャンクに分かれることがあるので、つないでから行末をそろえる。
+      buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, "\n");
       let index: number;
       while ((index = buffer.indexOf("\n\n")) !== -1) {
         const parsed = parseFrame(buffer.slice(0, index));

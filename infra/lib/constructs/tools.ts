@@ -64,7 +64,8 @@ export class Tools extends Construct {
         mcp: {
           connector: {
             source: { connectorId: "bedrock-knowledge-bases" },
-            // AgenticRetrieveStream は単価が高いので公開しない。
+            // 指定しないとコネクタのツールが全部公開される。AgenticRetrieveStream は単価が高いので出さない。
+            enabled: ["Retrieve"],
             configurations: [
               {
                 name: "Retrieve",
@@ -89,6 +90,7 @@ export class Tools extends Construct {
         mcp: {
           connector: {
             source: { connectorId: "web-search" },
+            enabled: ["WebSearch"],
             configurations: [{ name: "WebSearch", parameterValues: {} }],
           },
         },

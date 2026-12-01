@@ -150,3 +150,17 @@ describe("チャット画面", () => {
     expect(screen.queryByText("一つ目")).not.toBeInTheDocument();
   });
 });
+
+describe("チャット画面（レビュー反映）", () => {
+  it("画面を離れたら、回答中の fetch を中断する", async () => {
+    const stream = controlledResponse();
+    const calls = stubFetch(() => stream.response);
+    const { unmount } = render(<ChatPage />);
+    await ask("q");
+    await waitFor(() => expect(calls).toHaveLength(1));
+
+    unmount();
+
+    expect(calls[0]?.init?.signal?.aborted).toBe(true);
+  });
+});

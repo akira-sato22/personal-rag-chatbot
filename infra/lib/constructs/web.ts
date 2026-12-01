@@ -87,7 +87,7 @@ export class Web extends Construct {
       new iam.PolicyStatement({
         actions: [
           "bedrock:StartIngestionJob",
-          "bedrock:ListIngestionJobs",
+          "bedrock:GetIngestionJob",
           "bedrock:ListKnowledgeBaseDocuments",
         ],
         resources: [knowledgeBase.attrKnowledgeBaseArn, dataSourceArn],

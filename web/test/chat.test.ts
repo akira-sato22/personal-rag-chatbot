@@ -278,6 +278,30 @@ describe("POST /api/chat のエラー（応答の開始後）", () => {
     }
   });
 
+  it("最初のイベントを待っている間に利用者が切断したら、上流を中断する", async () => {
+    const held = heldStream();
+    let signal: AbortSignal | undefined;
+    const invoker = new StubInvoker((args) => {
+      signal = args.signal;
+      return held.stream;
+    });
+    const { app } = makeApp({ invoker });
+    const client = new AbortController();
+    const request = new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: "q" }),
+      signal: client.signal,
+    });
+    const pending = app.request(request);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    client.abort();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(signal?.aborted).toBe(true);
+    held.release();
+    await Promise.resolve(pending).catch(() => undefined);
+  });
+
   it("利用者が切断したら上流を中断する", async () => {
     const held = heldStream(frame({ type: "delta", text: "a" }));
     let signal: AbortSignal | undefined;

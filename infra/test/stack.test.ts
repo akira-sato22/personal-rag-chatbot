@@ -143,6 +143,8 @@ describe("Gateway", () => {
         Mcp: {
           Connector: {
             Source: { ConnectorId: "bedrock-knowledge-bases" },
+            // 指定しないとコネクタのツールが全部（AgenticRetrieveStream も）公開される。
+            Enabled: ["Retrieve"],
             Configurations: [
               {
                 Name: "Retrieve",
@@ -166,6 +168,7 @@ describe("Gateway", () => {
         Mcp: {
           Connector: {
             Source: { ConnectorId: "web-search" },
+            Enabled: ["WebSearch"],
             Configurations: [{ Name: "WebSearch" }],
           },
         },
@@ -284,13 +287,14 @@ describe("Web Function", () => {
     });
     const kbActions = [
       "bedrock:StartIngestionJob",
-      "bedrock:ListIngestionJobs",
+      "bedrock:GetIngestionJob",
       "bedrock:ListKnowledgeBaseDocuments",
     ];
     for (const action of kbActions) {
       expect(JSON.stringify(byAction(action)[0].Resource)).toContain(kbId);
     }
     const all = statements.flatMap(actionsOf);
+    expect(all).not.toContain("bedrock:ListIngestionJobs");
     expect(all.filter((a) => a.startsWith("s3:Delete"))).toEqual([]);
   });
 });

@@ -301,3 +301,87 @@ async def test_closing_the_stream_midway_drops_the_turn_and_releases_the_lock():
 
     assert events[-1] == {"type": "done"}
     assert texts_in(model.calls[-1]) == ["次の質問"]
+
+
+# --- レビュー反映（2026-12-01） ---
+
+
+async def test_tools_other_than_retrieve_and_web_search_are_never_executed():
+    from strands import tool
+
+    called = []
+
+    @tool(name="kb___AgenticRetrieveStream")
+    def agentic(messages: list) -> str:
+        """高い検索。"""
+        called.append(messages)
+        return "x"
+
+    gateway = FakeGatewayTools()
+    model = FakeModel(
+        replies=[ToolCall("kb___AgenticRetrieveStream", {"messages": []}, "a-1"), Reply(["答え"])]
+    )
+    session = ChatSession(model, lambda: [*gateway.tools(), agentic])
+
+    events = await collect(session, request())
+
+    assert called == []
+    assert tool_results_in(model.calls[-1])[-1]["status"] == "error"
+    assert events[-1] == {"type": "done"}
+
+
+async def test_model_calls_stop_at_the_limit_and_the_user_is_told():
+    from rag_agent.config import MAX_MODEL_CALLS
+
+    gateway = FakeGatewayTools()
+    model = FakeModel(replies=[retrieve_call(f"kb-{i}") for i in range(20)])
+
+    events = await collect(session_with(model, gateway), request())
+
+    assert len(model.calls) == MAX_MODEL_CALLS == 6
+    assert events[-1] == {"type": "done"}
+    notices = [e["text"] for e in events if e["type"] == "delta"]
+    assert any("上限" in text for text in notices)
+
+
+async def test_tool_exception_text_never_reaches_the_model():
+    gateway = FakeGatewayTools(fail_retrieve=True)
+    model = FakeModel(replies=[retrieve_call(), Reply(["読めませんでした"])])
+
+    await collect(session_with(model, gateway), request())
+
+    result = tool_results_in(model.calls[-1])[-1]
+    assert result["status"] == "error"
+    assert "secret" not in str(result)
+    assert "ツールの呼び出しに失敗しました" in result["content"][0]["text"]
+
+
+async def test_abandoned_stream_releases_the_lock_once_the_turn_finishes():
+    gate = asyncio.Event()
+    model = FakeModel(replies=[Reply(["一", "二"], gate=gate), Reply(["次"])])
+    session = session_with(model)
+
+    abandoned = session.handle(request("放置される質問"))
+    assert await anext(abandoned) == {"type": "delta", "text": "一"}
+    gate.set()
+    for _ in range(50):
+        await asyncio.sleep(0)
+    events = await collect(session, request("次の質問"))
+
+    assert events[-1] == {"type": "done"}
+
+
+async def test_history_keeps_the_latest_questions_even_when_tools_are_used():
+    turns = HISTORY_TURNS + 1
+    replies = []
+    for i in range(turns):
+        replies += [retrieve_call(f"kb-{i}"), Reply([f"答え{i}"])]
+    model = FakeModel(replies=[*replies, Reply(["最後の答え"])])
+    session = session_with(model)
+    for i in range(turns):
+        await collect(session, request(f"質問{i}"))
+    await collect(session, request("最後"))
+
+    sent = texts_in(model.calls[-1])
+    assert "質問0" not in sent
+    assert [f"質問{i}" for i in range(1, turns)] == [t for t in sent if t.startswith("質問")]

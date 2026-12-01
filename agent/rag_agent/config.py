@@ -12,6 +12,8 @@ HISTORY_TURNS = 10
 MAX_PROMPT_CHARS = 4000
 MAX_TOOL_CALLS = 4
 MAX_WEB_SEARCHES = 2
+# ツール 4 回と、最初の判断・最後の回答の分。超えたらモデル呼び出しを打ち切る。
+MAX_MODEL_CALLS = MAX_TOOL_CALLS + 2
 
 SYSTEM_PROMPT = """\
 あなたは、利用者がアップロードした資料をもとに質問へ答えるアシスタントです。

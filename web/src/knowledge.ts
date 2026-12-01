@@ -1,6 +1,6 @@
 import {
   BedrockAgentClient,
-  ListIngestionJobsCommand,
+  GetIngestionJobCommand,
   ListKnowledgeBaseDocumentsCommand,
   StartIngestionJobCommand,
   type IngestionJobSummary,
@@ -23,7 +23,7 @@ export interface IngestionJob {
 
 export interface KnowledgeBase {
   startIngestion(): Promise<{ id: string; status: string }>;
-  latestIngestion(): Promise<IngestionJob | null>;
+  getIngestion(id: string): Promise<IngestionJob>;
   /** S3 の URI から、KB での文書の状態への対応。 */
   documentStatuses(): Promise<Map<string, string>>;
 }
@@ -73,17 +73,15 @@ export class BedrockKnowledgeBase implements KnowledgeBase {
     return { id: ingestionJob?.ingestionJobId ?? "", status: ingestionJob?.status ?? "UNKNOWN" };
   }
 
-  async latestIngestion() {
-    const { ingestionJobSummaries } = await this.client.send(
-      new ListIngestionJobsCommand({
+  async getIngestion(id: string) {
+    const { ingestionJob } = await this.client.send(
+      new GetIngestionJobCommand({
         knowledgeBaseId: this.knowledgeBaseId,
         dataSourceId: this.dataSourceId,
-        sortBy: { attribute: "STARTED_AT", order: "DESCENDING" },
-        maxResults: 1,
+        ingestionJobId: id,
       }),
     );
-    const latest = ingestionJobSummaries?.[0];
-    return latest ? toIngestionJob(latest) : null;
+    return toIngestionJob(ingestionJob ?? { ingestionJobId: id });
   }
 
   async documentStatuses() {

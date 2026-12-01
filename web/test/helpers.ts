@@ -58,15 +58,19 @@ export class StubKnowledgeBase implements KnowledgeBase {
     id: "job-1",
     status: "STARTING",
   });
-  latest: () => Promise<IngestionJob | null> = async () => null;
+  job: (id: string) => Promise<IngestionJob> = async (id) => ({
+    id,
+    status: "COMPLETE",
+    stats: { scanned: 1, indexed: 1, deleted: 0, failed: 0 },
+  });
   statuses: () => Promise<Map<string, string>> = async () => new Map();
 
   startIngestion() {
     this.started += 1;
     return this.start();
   }
-  latestIngestion() {
-    return this.latest();
+  getIngestion(id: string) {
+    return this.job(id);
   }
   documentStatuses() {
     return this.statuses();

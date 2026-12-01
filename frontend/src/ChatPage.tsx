@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, FALLBACK, streamChat, type Source } from "./chatApi";
 import { Sources } from "./Sources";
 
@@ -20,6 +20,10 @@ export function ChatPage() {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const conversationId = useRef<string | undefined>(undefined);
+  const inFlight = useRef<AbortController | null>(null);
+
+  // 画面を離れたら、回答の生成を続けさせない（費用がかかり、会話も busy のままになる）。
+  useEffect(() => () => inFlight.current?.abort(), []);
 
   const updateLast = (change: (turn: Turn) => Turn) =>
     setTurns((current) => [...current.slice(0, -1), change(current.at(-1)!)]);
@@ -32,6 +36,8 @@ export function ChatPage() {
     setError(null);
     setBusy(true);
     setTurns((current) => [...current, { question: message, answer: "", sources: [] }]);
+    const controller = new AbortController();
+    inFlight.current = controller;
     try {
       await streamChat(
         conversationId.current ? { message, conversationId: conversationId.current } : { message },
@@ -52,10 +58,13 @@ export function ChatPage() {
               break;
           }
         },
+        controller.signal,
       );
     } catch (e) {
+      if (controller.signal.aborted) return;
       setError(e instanceof ApiError ? e.message : FALLBACK);
     } finally {
+      inFlight.current = null;
       setStatus(null);
       setBusy(false);
     }

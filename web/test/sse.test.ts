@@ -14,6 +14,12 @@ describe("SseDecoder", () => {
     expect(new SseDecoder().push(bytes('data: {"a":1}\r\n\r\n'))).toEqual(['{"a":1}']);
   });
 
+  it("CRLF の \\r と \\n が別のチャンクに分かれても、1 つのイベントとして取り出す", () => {
+    const decoder = new SseDecoder();
+    expect(decoder.push(bytes('data: {"a":1}\r\n\r'))).toEqual([]);
+    expect(decoder.push(bytes("\n"))).toEqual(['{"a":1}']);
+  });
+
   it("終端に空行が無い最後のフレームも end で返す", () => {
     const decoder = new SseDecoder();
     decoder.push(bytes('data: {"a":1}'));

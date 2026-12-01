@@ -16,6 +16,7 @@ describe("POST /api/ingestions", () => {
 
   it.each([
     ["ConflictException", 409, "ingestion_running"],
+    ["ServiceQuotaExceededException", 409, "ingestion_running"],
     ["ThrottlingException", 429, "throttled"],
     ["AccessDeniedException", 502, "upstream_error"],
   ])("%s → %i %s（文面を返さない）", async (name, status, code) => {
@@ -32,35 +33,62 @@ describe("POST /api/ingestions", () => {
   });
 });
 
-describe("GET /api/ingestions/latest", () => {
-  it("ジョブが無ければ job: null", async () => {
-    const { app } = makeApp();
-    const res = await app.request("/api/ingestions/latest");
+describe("GET /api/ingestions/:id", () => {
+  const job = {
+    id: "JOB123ABCD",
+    status: "COMPLETE",
+    startedAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:01:00.000Z",
+    stats: { scanned: 2, indexed: 2, deleted: 0, failed: 0 },
+  };
+
+  it("指定した ID のジョブだけを返す（直近の別のジョブではない）", async () => {
+    const knowledge = new StubKnowledgeBase();
+    const asked: string[] = [];
+    knowledge.job = async (id) => {
+      asked.push(id);
+      return { ...job, id };
+    };
+    const { app } = makeApp({ knowledge });
+    const res = await app.request("/api/ingestions/JOB123ABCD");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ job: null });
+    expect(await res.json()).toEqual({ job });
+    expect(asked).toEqual(["JOB123ABCD"]);
   });
 
-  it("直近のジョブを返す", async () => {
+  it.each(["a-b-c-d-e-f", "short", "x".repeat(11), "latest"])(
+    "ID の形（英数字 10 文字）が違う %j は 400 で、上流を呼ばない",
+    async (id) => {
+      const knowledge = new StubKnowledgeBase();
+      let called = false;
+      knowledge.job = async () => {
+        called = true;
+        return job;
+      };
+      const { app } = makeApp({ knowledge });
+      const res = await app.request(`/api/ingestions/${encodeURIComponent(id)}`);
+      expect(res.status).toBe(400);
+      expect(called).toBe(false);
+    },
+  );
+
+  it.each([
+    ["ResourceNotFoundException", 404, "not_found"],
+    ["AccessDeniedException", 502, "upstream_error"],
+  ])("%s → %i", async (name, status, code) => {
     const knowledge = new StubKnowledgeBase();
-    const job = {
-      id: "job-2",
-      status: "COMPLETE",
-      startedAt: "2026-12-01T00:00:00.000Z",
-      updatedAt: "2026-12-01T00:01:00.000Z",
-      stats: { scanned: 2, indexed: 2, deleted: 0, failed: 0 },
+    knowledge.job = async () => {
+      throw namedError(name);
     };
-    knowledge.latest = async () => job;
     const { app } = makeApp({ knowledge });
-    expect(await (await app.request("/api/ingestions/latest")).json()).toEqual({ job });
+    const res = await app.request("/api/ingestions/JOB123ABCD");
+    expect(res.status).toBe(status);
+    expect(await res.json()).toMatchObject({ error: { code } });
   });
 
-  it("上流の失敗は 502", async () => {
-    const knowledge = new StubKnowledgeBase();
-    knowledge.latest = async () => {
-      throw namedError("AccessDeniedException");
-    };
-    const { app } = makeApp({ knowledge });
-    expect((await app.request("/api/ingestions/latest")).status).toBe(502);
+  it("/api/ingestions/latest はもう無い", async () => {
+    const { app } = makeApp();
+    expect((await app.request("/api/ingestions/latest")).status).toBe(400);
   });
 });
 

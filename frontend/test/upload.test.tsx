@@ -14,17 +14,17 @@ function fileOf(name: string, size: number, type = "application/pdf") {
 }
 
 const job = (status: string, stats = { scanned: 1, indexed: 1, deleted: 0, failed: 0 }) => ({
-  job: { id: "job-1", status, stats },
+  job: { id: "JOB0000001", status, stats },
 });
 
 interface Backend {
   documents?: unknown;
   ingestion?: () => Response;
-  latest?: () => Response;
+  status?: (url: string) => Response;
   s3?: () => Response;
 }
 
-function backend({ documents = { documents: [] }, ingestion, latest, s3 }: Backend = {}) {
+function backend({ documents = { documents: [] }, ingestion, status, s3 }: Backend = {}) {
   return stubFetch((url, init) => {
     const method = init?.method ?? "GET";
     if (url === "/api/documents") return jsonResponse(200, documents);
@@ -42,10 +42,10 @@ function backend({ documents = { documents: [] }, ingestion, latest, s3 }: Backe
     if (url === "/api/ingestions" && method === "POST") {
       return ingestion
         ? ingestion()
-        : jsonResponse(202, { job: { id: "job-1", status: "STARTING" } });
+        : jsonResponse(202, { job: { id: "JOB0000001", status: "STARTING" } });
     }
-    if (url === "/api/ingestions/latest")
-      return latest ? latest() : jsonResponse(200, job("COMPLETE"));
+    if (url.startsWith("/api/ingestions/") && method === "GET")
+      return status ? status(url) : jsonResponse(200, job("COMPLETE"));
     throw new Error(`unexpected ${method} ${url}`);
   });
 }
@@ -130,7 +130,7 @@ describe("アップロード画面", () => {
       ingestion: () =>
         conflict
           ? jsonResponse(409, { error: { code: "ingestion_running", message: "取り込み中です。" } })
-          : jsonResponse(202, { job: { id: "job-2", status: "STARTING" } }),
+          : jsonResponse(202, { job: { id: "JOB0000002", status: "STARTING" } }),
     });
     render(<UploadPage />);
     const user = await choose(fileOf("a.pdf", 10));
@@ -145,7 +145,7 @@ describe("アップロード画面", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let polls = 0;
     const calls = backend({
-      latest: () => {
+      status: () => {
         polls += 1;
         return jsonResponse(
           200,
@@ -170,7 +170,7 @@ describe("アップロード画面", () => {
   it("失敗したジョブは失敗として表示する", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const calls = backend({
-      latest: () =>
+      status: () =>
         jsonResponse(200, job("FAILED", { scanned: 1, indexed: 0, deleted: 0, failed: 1 })),
     });
     render(<UploadPage />);
@@ -185,7 +185,7 @@ describe("アップロード画面", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let polls = 0;
     backend({
-      latest: () => {
+      status: () => {
         polls += 1;
         return jsonResponse(200, job("IN_PROGRESS"));
       },
@@ -199,5 +199,49 @@ describe("アップロード画面", () => {
 
     expect(polls).toBe(stopped);
     expect(screen.getByRole("alert")).toHaveTextContent("時間がかかっています");
+  });
+});
+
+describe("アップロード画面（レビュー反映）", () => {
+  it("取り込みの状態は、自分が始めたジョブの ID で読む", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const calls = backend();
+    render(<UploadPage />);
+    await choose(fileOf("a.pdf", 10));
+    await waitFor(() => expect(callsTo(calls, "/api/ingestions", "POST")).toHaveLength(1));
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+    const polled = calls.filter((c) => c.url.startsWith("/api/ingestions/")).map((c) => c.url);
+    expect(polled.length).toBeGreaterThan(0);
+    expect(new Set(polled)).toEqual(new Set(["/api/ingestions/JOB0000001"]));
+  });
+
+  it("アップロードしなくても［取り込み］で開始できる", async () => {
+    const calls = backend();
+    render(<UploadPage />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "取り込み" }));
+
+    await waitFor(() => expect(callsTo(calls, "/api/ingestions", "POST")).toHaveLength(1));
+  });
+
+  it("2 つ目のファイルの送信が失敗したら、そのファイル名を出し、［取り込み］は押せる", async () => {
+    let s3Calls = 0;
+    const calls = backend({
+      s3: () => {
+        s3Calls += 1;
+        return s3Calls === 1
+          ? new Response(null, { status: 204 })
+          : new Response("", { status: 403 });
+      },
+    });
+    render(<UploadPage />);
+    await choose(fileOf("one.pdf", 10), fileOf("two.md", 10, "text/markdown"));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("two.md");
+    expect(alert).not.toHaveTextContent("one.pdf");
+    expect(callsTo(calls, "/api/ingestions", "POST")).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "取り込み" })).toBeEnabled();
   });
 });
