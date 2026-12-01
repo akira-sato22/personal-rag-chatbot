@@ -11,18 +11,12 @@
 
 ## 構成
 
-```mermaid
-flowchart LR
-  U[ブラウザ] -->|HTTPS| CF[CloudFront]
-  CF -->|OAC SigV4| WF[Lambda Web Function<br/>Node.js 24 + Hono<br/>画面と API]
-  U -->|署名付き POST| S3[(S3<br/>docs/)]
-  WF -->|InvokeAgentRuntime SSE| RT[AgentCore Runtime<br/>Python + Strands Agents]
-  WF -->|StartIngestionJob など| KB
-  S3 -->|取り込み| KB[Managed Knowledge Base]
-  RT -->|ConverseStream| BR[Bedrock<br/>Claude Haiku 5.5 jp.]
-  RT -->|MCP SigV4| GW[AgentCore Gateway]
-  GW -->|Retrieve| KB
-  GW -->|WebSearch| WS[Web Search]
+![CloudFront から Lambda Web Functions、AgentCore Runtime、AgentCore Gateway を通って Managed Knowledge Base と Web Search につながる構成図](docs/architecture.png)
+
+図の原本は [`docs/architecture.drawio`](docs/architecture.drawio)（draw.io）です。直したら、次のコマンドで PNG に書き出します。
+
+```sh
+drawio -x -f png -s 1.5 -o docs/architecture.png docs/architecture.drawio
 ```
 
 | 役割 | 使うもの |
@@ -41,10 +35,10 @@ flowchart LR
 
 ### 主な決めごと
 
-- **資料を先に探す。** システムプロンプトで、まず `Retrieve`、資料で足りないときだけ `WebSearch` を使うよう指示しています。1 回の質問で、ツールは合計 4 回まで、`WebSearch` は 2 回までです（超えた呼び出しは実行せず、モデルに上限だと返します）
+- **資料を先に探す。** システムプロンプトで、まず `Retrieve`、資料で足りないときだけ `WebSearch` を使うよう指示しています。1 回の質問で、ツールは合計 4 回まで、`WebSearch` は 2 回まで、モデルの呼び出しは 6 回までです（超えたら実行せず、回答をそこで打ち切ります）。Gateway が公開するツールも `Retrieve` と `WebSearch` だけに絞っています
 - **出典はツールの戻り値から作る。** モデルが本文に書いた URL は出典にしません
 - **アップロードはブラウザから S3 へ直接。** Web Function は置き場所（`docs/<ファイル名>`）と Content-Type と大きさ（50 MB まで）を固定した署名付き POST を払い出すだけです。同じ名前のファイルは上書きされます
-- **取り込みは手動で始める。** アップロードのあとに画面が取り込みを始めます。取り込みジョブは同時に 1 本までなので、実行中なら「取り込み中」と出ます。終わってから［取り込み］を押してください
+- **取り込みは画面から始める。** アップロードのあとに画面が取り込みを始め、始めたジョブだけを追います。取り込みジョブは同時に 1 本までなので、実行中なら「取り込み中」と出ます。終わってから［取り込み］を押してください（［取り込み］はいつでも押せます）
 - **会話の履歴は AgentCore Runtime のセッションの中だけ。** 直近 10 往復まで。15 分操作が無いか、2 時間たつと消えます（AgentCore Memory は使いません）
 - **費用の歯止め。** Web Function は 5 リクエスト/秒、実行環境 2 つまで。回答は 2,048 トークンまで
 
@@ -55,6 +49,7 @@ infra/      CDK アプリ（TypeScript）。1 スタック（PersonalRagChatbot�
 web/        Web Function（Node.js 24 + Hono）。画面のビルド結果を同梱して配る
 frontend/   チャット画面とアップロード画面（React + Vite）
 agent/      AgentCore Runtime で動かすエージェント（Python 3.12 + Strands Agents、uv）
+docs/       構成図（draw.io の原本と、書き出した PNG）
 Makefile    setup / build / test / lint / synth / bootstrap / diff / deploy / destroy
 ```
 
@@ -115,12 +110,35 @@ make deploy      # 出力の AppUrl が画面の URL
 make destroy
 ```
 
-`make destroy` のあとに、次を手で消します。
+`make destroy` の前に、手で消すものの名前を控えておきます（cdkd の状態から引けるのは、消す前だけです）。
 
-- AgentCore Runtime が実行時に作るロググループ（`/aws/bedrock-agentcore/runtimes/` で始まるもの）
-- S3 の自動削除のカスタムリソースの Lambda が実行時に作るロググループ（`/aws/lambda/` 配下で、名前に `CustomS3AutoDeleteObjects` を含むもの）
-- ほかに cdkd を使っていなければ、cdkd の状態とアセットの置き場（`cdkd bootstrap --destroy` と、`cdkd-state-<アカウント ID>` バケット）
+```sh
+cd infra && AWS_REGION=ap-northeast-1 npx cdkd state resources PersonalRagChatbot
+```
+
+`make destroy` のあとに、東京リージョン（`ap-northeast-1`）で次を手で消します。名前で前方一致させず、このアプリのものだけを選んでください。
+
+- AgentCore Runtime が実行時に作るロググループ。名前は `/aws/bedrock-agentcore/runtimes/personal_rag_chatbot-` で始まります（Runtime の ID は、Runtime 名 `personal_rag_chatbot` に英数字が続く形）
+- S3 の自動削除のカスタムリソースの Lambda が実行時に作るロググループ。`/aws/lambda/<関数名>` で、関数名は上で控えた一覧の `CustomS3AutoDeleteObjectsCustomResourceProviderHandler` の物理名です
+- ほかに cdkd を使っていなければ、cdkd の状態とアセットの置き場
+
+  ```sh
+  cd infra && AWS_REGION=ap-northeast-1 npx cdkd bootstrap --destroy --include-state-bucket
+  ```
 
 ### cdkd で通らないとき
 
-同じ CDK アプリを CloudFormation でデプロイできます。cdkd で作ったものは CloudFormation のスタックに入っていないので、先に `make destroy` で消してから、`npx cdk bootstrap` と `make deploy-cfn` を実行してください。
+同じ CDK アプリを CloudFormation でデプロイできます。cdkd で作ったものは CloudFormation のスタックに入っていないので、先に `make destroy` で消してから、次を実行してください。`<アカウント ID>` はデプロイ先のアカウントです。
+
+```sh
+cd infra && npx cdk bootstrap aws://<アカウント ID>/ap-northeast-1 && cd ..
+make diff-cfn
+make deploy-cfn
+```
+
+後片付けは `make destroy-cfn` です。
+
+## 制限
+
+- 資料の一覧は、S3 とナレッジベースのそれぞれで先頭 1,000 件までを読みます。それより多いと、一覧に出ないファイルや、取り込み済みでも「未取り込み」と表示されるファイルが出ます
+- 1 つの会話は、AgentCore Runtime のセッションの中だけで続きます。15 分操作が無いか、2 時間たつと、次の質問は新しい会話として扱われます
