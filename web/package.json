@@ -1,0 +1,36 @@
+{
+  "name": "personal-rag-chatbot-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "tsx src/server.ts",
+    "build": "esbuild src/server.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/index.js && node -e \"require('node:fs').writeFileSync('dist/package.json', JSON.stringify({ type: 'commonjs' }) + '\\\\n')\"",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit && eslint . && prettier --check ."
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-agent": "3.1165.0",
+    "@aws-sdk/client-bedrock-agentcore": "3.1165.0",
+    "@aws-sdk/client-s3": "3.1165.0",
+    "@aws-sdk/s3-presigned-post": "3.1165.0",
+    "@hono/node-server": "2.1.6",
+    "hono": "4.13.17"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.2",
+    "esbuild": "0.28.2",
+    "eslint": "10.14.0",
+    "globals": "17.14.0",
+    "prettier": "3.9.10",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.2",
+    "vitest": "5.1.0"
+  }
+}
