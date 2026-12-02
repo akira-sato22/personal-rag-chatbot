@@ -1,0 +1,53 @@
+# TypeScript のフックは各ディレクトリの node_modules を使うので、先に `make setup` を行う。
+exclude: (^|/)(node_modules|dist|cdk\.out|\.venv)/|package-lock\.json$|uv\.lock$
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]
+      - id: detect-private-key
+      - id: detect-aws-credentials
+        args: ["--allow-missing-credentials"]
+
+  # 公開リポジトリなので、秘密情報が混ざっていないかも検査する。
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.4
+    hooks:
+      - id: ruff-check
+        args: ["--fix"]
+        files: ^agent/
+      - id: ruff-format
+        files: ^agent/
+
+  - repo: local
+    hooks:
+      - id: lint-infra
+        name: lint infra (tsc, eslint, prettier)
+        entry: npm run lint --prefix infra
+        language: system
+        files: ^infra/
+        pass_filenames: false
+      - id: lint-web
+        name: lint web (tsc, eslint, prettier)
+        entry: npm run lint --prefix web
+        language: system
+        files: ^web/
+        pass_filenames: false
+      - id: lint-frontend
+        name: lint frontend (tsc, eslint, prettier)
+        entry: npm run lint --prefix frontend
+        language: system
+        files: ^frontend/
+        pass_filenames: false
